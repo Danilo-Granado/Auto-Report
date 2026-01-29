@@ -1,6 +1,6 @@
 import pandas as pd
 
-df = pd.read_excel('d:/Code/Auto Report/data/new_report_01-26-2026.xlsx')
+df = pd.read_excel('data/new_report_01-26-2026.xlsx')
 
 # Convert the 'Date' column to datetime and filter for a specific date
 df['Data'] = pd.to_datetime(df['Data'])
@@ -235,9 +235,9 @@ df_s1 = filtered_df[mask_s1].copy()
 df_s2 = filtered_df[~mask_s1].copy()
 
 # Process and Generate Report for Shift 1
-process_and_generate_report(df_s1, f"Relatório de Produção - {selected_date} - 1º Turno", f'd:/Code/Auto Report/reports/report{selected_date}_Shift1.html')
+process_and_generate_report(df_s1, f"Relatório de Produção - {selected_date} - 1º Turno", f'reports/report{selected_date}_Shift1.html')
 
 # Process and Generate Report for Shift 2
-process_and_generate_report(df_s2, f"Relatório de Produção - {selected_date} - 2º Turno", f'd:/Code/Auto Report/reports/report{selected_date}_Shift2.html')
+process_and_generate_report(df_s2, f"Relatório de Produção - {selected_date} - 2º Turno", f'reports/report{selected_date}_Shift2.html')
 
 
