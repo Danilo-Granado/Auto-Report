@@ -86,7 +86,18 @@ def process_and_generate_report(df_subset, report_title, file_name):
         corrections = pd.DataFrame(columns=filtered_df.columns)
     else:
         # Corrections found in this subset
-        corrections = df_subset[df_subset['Aprovação '] == 'Não']
+        # Exclude 'Descarga' from corrections even if not approved
+        corrections = df_subset[
+            (df_subset['Aprovação '] == 'Não') & 
+            (~df_subset['Tipo de Operação '].str.contains('Descarga', na=False))
+        ].copy()
+
+        # If 'Materia Prima ' is empty, set it to 'Agitação'
+        if 'Materia Prima ' in corrections.columns:
+            corrections['Materia Prima '] = corrections['Materia Prima '].fillna('Agitação')
+
+        # Clean any remaining NaNs
+        corrections = corrections.fillna('')
 
         # Group logic
         agg_dict = {}
@@ -104,6 +115,7 @@ def process_and_generate_report(df_subset, report_title, file_name):
         # Ensure columns exist
         cols_to_show_local = [c for c in cols_to_show if c in grouped_df.columns]
         grouped_df = grouped_df[cols_to_show_local].copy()
+        grouped_df = grouped_df.fillna('')
 
         # Clean ops
         if not grouped_df.empty:
