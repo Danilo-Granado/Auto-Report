@@ -51,8 +51,7 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
     
     if df_subset.empty:
         print(f"No data for: {report_title}")
-        # Generate empty report or skip? User probably wants the file to exist even if empty or with headers.
-        # Let's create an empty grouped structure.
+        # Create an empty grouped structure.
         grouped_df = pd.DataFrame(columns=['ORDEM DE PRODUÇÃO', 'Produto', 'Tipo de Operação ', 'Aprovação '])
         corrections = pd.DataFrame(columns=all_corrections_columns)
     else:
