@@ -1,24 +1,5 @@
 import pandas as pd
 
-df = pd.read_excel('data/new_report_01-26-2026.xlsx')
-
-# Convert the 'Date' column to datetime and filter for a specific date
-df['Data'] = pd.to_datetime(df['Data'])
-selected_date = '2026-01-19'
-filtered_df = df[df['Data'] == selected_date]
-
-# Filter out entries with 'EXTRA' in 'ORDEM DE PRODUÇÃO'
-filtered_df = filtered_df[~filtered_df['ORDEM DE PRODUÇÃO'].astype(str).str.contains('EXTRA', na=False)]
-
-# Drop specified columns
-columns_to_drop = [
-    'Densidade', 'Viscosidade', 'PH', 'Cor', 'Odor', 'Aspecto', 'Outros',
-    'Valor da Materia Prima ', 'Custo da Correção', 'Tempo de Agitação ',
-    'ID', 'Title', 'Status', 'Creator', 'Finished at', 'Created at',
-    'Updated at', 'Expired at', 'Overdue'
-]
-filtered_df = filtered_df.drop(columns=columns_to_drop, errors='ignore')
-
 
 # Helper to extract hour
 def get_hour(val):
@@ -34,16 +15,6 @@ def get_hour(val):
         return int(val.split(':')[0])
     except:
         return 0
-
-# Add Hour to filtered_df for splitting
-if 'Hora Inicial ' in filtered_df.columns:
-    #print("Unique 'Hora Inicial ' values:", filtered_df['Hora Inicial '].unique())
-    filtered_df['Hour'] = filtered_df['Hora Inicial '].apply(get_hour)
-    #print("Unique 'Hour' values:", filtered_df['Hour'].unique())
-    #print("Entries >= 14:", filtered_df[filtered_df['Hour'] >= 14].shape[0])
-else:
-    #print("'Hora Inicial ' column not found!")
-    filtered_df['Hour'] = 0
 
 # Function to clean duplicate 'Filtragem' entries from both Operations and Approvals
 def clean_ops_and_approvals(row):
@@ -74,7 +45,7 @@ def clean_ops_and_approvals(row):
             
     return pd.Series([', '.join(unique_ops), ', '.join(unique_approvals)])
 
-def process_and_generate_report(df_subset, report_title, file_name):
+def process_and_generate_report(df_subset, report_title, file_name, all_corrections_columns):
     # Define columns to show
     cols_to_show = ['ORDEM DE PRODUÇÃO', 'Produto', 'Tipo de Operação ', 'Aprovação ']
     
@@ -83,7 +54,7 @@ def process_and_generate_report(df_subset, report_title, file_name):
         # Generate empty report or skip? User probably wants the file to exist even if empty or with headers.
         # Let's create an empty grouped structure.
         grouped_df = pd.DataFrame(columns=['ORDEM DE PRODUÇÃO', 'Produto', 'Tipo de Operação ', 'Aprovação '])
-        corrections = pd.DataFrame(columns=filtered_df.columns)
+        corrections = pd.DataFrame(columns=all_corrections_columns)
     else:
         # Corrections found in this subset
         # Exclude 'Descarga' from corrections even if not approved
@@ -240,16 +211,65 @@ def process_and_generate_report(df_subset, report_title, file_name):
     with open(file_name, 'w', encoding='utf-8') as f:
         f.write(html_content)
     print(f"Report generated successfully: {file_name}")
+    return f"Report generated successfully: {file_name}"
 
-# Split raw data by Shift
-mask_s1 = filtered_df['Hour'] < 14
-df_s1 = filtered_df[mask_s1].copy()
-df_s2 = filtered_df[~mask_s1].copy()
+def generate_daily_reports(file_path, selected_date):
+    print(f"Loading file: {file_path}")
+    try:
+        df = pd.read_excel(file_path)
+    except Exception as e:
+        print(f"Error reading file: {e}")
+        return f"Error reading file: {e}"
 
-# Process and Generate Report for Shift 1
-process_and_generate_report(df_s1, f"Relatório de Produção - {selected_date} - 1º Turno", f'reports/report{selected_date}_Shift1.html')
+    # Convert the 'Date' column to datetime and filter for a specific date
+    df['Data'] = pd.to_datetime(df['Data'])
+    
+    # Ensure selected_date is a string or datetime
+    filtered_df = df[df['Data'] == selected_date]
+    
+    if filtered_df.empty:
+        print(f"No entries found for date: {selected_date}")
+        return f"No entries found for date: {selected_date}"
 
-# Process and Generate Report for Shift 2
-process_and_generate_report(df_s2, f"Relatório de Produção - {selected_date} - 2º Turno", f'reports/report{selected_date}_Shift2.html')
+    # Filter out entries with 'EXTRA' in 'ORDEM DE PRODUÇÃO'
+    filtered_df = filtered_df[~filtered_df['ORDEM DE PRODUÇÃO'].astype(str).str.contains('EXTRA', na=False)]
+
+    # Drop specified columns
+    columns_to_drop = [
+        'Densidade', 'Viscosidade', 'PH', 'Cor', 'Odor', 'Aspecto', 'Outros',
+        'Valor da Materia Prima ', 'Custo da Correção', 'Tempo de Agitação ',
+        'ID', 'Title', 'Status', 'Creator', 'Finished at', 'Created at',
+        'Updated at', 'Expired at', 'Overdue'
+    ]
+    filtered_df = filtered_df.drop(columns=columns_to_drop, errors='ignore')
+
+    # Add Hour to filtered_df for splitting
+    if 'Hora Inicial ' in filtered_df.columns:
+        filtered_df['Hour'] = filtered_df['Hora Inicial '].apply(get_hour)
+    else:
+        filtered_df['Hour'] = 0
+
+    # Split raw data by Shift
+    mask_s1 = filtered_df['Hour'] < 14
+    df_s1 = filtered_df[mask_s1].copy()
+    df_s2 = filtered_df[~mask_s1].copy()
+
+    results = []
+    # Process and Generate Report for Shift 1
+    res1 = process_and_generate_report(df_s1, f"Relatório de Produção - {selected_date} - 1º Turno", f'reports/report{selected_date}_Shift1.html', filtered_df.columns)
+    results.append(res1)
+    
+    # Process and Generate Report for Shift 2
+    res2 = process_and_generate_report(df_s2, f"Relatório de Produção - {selected_date} - 2º Turno", f'reports/report{selected_date}_Shift2.html', filtered_df.columns)
+    results.append(res2)
+    
+    return "\n".join(results)
+
+if __name__ == "__main__":
+    import sys
+    # Default behavior for testing or direct execution
+    file = 'data/new_report_01-26-2026.xlsx'
+    date = '2026-01-19'
+    generate_daily_reports(file, date)
 
 
