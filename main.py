@@ -1,4 +1,5 @@
 import pandas as pd
+import os
 
 
 # Helper to extract hour
@@ -212,7 +213,14 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
     print(f"Report generated successfully: {file_name}")
     return f"Report generated successfully: {file_name}"
 
-def generate_daily_reports(file_path, selected_date):
+def generate_daily_reports(file_path, selected_date, progress_callback=None, cancel_event=None):
+    if progress_callback: progress_callback(0.1, "Initializing...")
+    os.makedirs('reports', exist_ok=True)
+
+    if cancel_event and cancel_event.is_set():
+        return "Cancelled"
+
+    if progress_callback: progress_callback(0.2, f"Loading file: {file_path}")
     print(f"Loading file: {file_path}")
     try:
         df = pd.read_excel(file_path)
@@ -220,6 +228,10 @@ def generate_daily_reports(file_path, selected_date):
         print(f"Error reading file: {e}")
         return f"Error reading file: {e}"
 
+    if cancel_event and cancel_event.is_set():
+        return "Cancelled"
+
+    if progress_callback: progress_callback(0.4, "Filtering data...")
     # Convert the 'Date' column to datetime and filter for a specific date
     df['Data'] = pd.to_datetime(df['Data'])
     
@@ -248,20 +260,30 @@ def generate_daily_reports(file_path, selected_date):
     else:
         filtered_df['Hour'] = 0
 
+    if cancel_event and cancel_event.is_set():
+        return "Cancelled"
+
     # Split raw data by Shift
     mask_s1 = filtered_df['Hour'] < 14
     df_s1 = filtered_df[mask_s1].copy()
     df_s2 = filtered_df[~mask_s1].copy()
 
     results = []
+
     # Process and Generate Report for Shift 1
+    if progress_callback: progress_callback(0.6, "Generating Shift 1 report...")
     res1 = process_and_generate_report(df_s1, f"Relatório de Produção - {selected_date} - 1º Turno", f'reports/report{selected_date}_Shift1.html', filtered_df.columns)
     results.append(res1)
     
+    if cancel_event and cancel_event.is_set():
+        return "Cancelled"
+
     # Process and Generate Report for Shift 2
+    if progress_callback: progress_callback(0.8, "Generating Shift 2 report...")
     res2 = process_and_generate_report(df_s2, f"Relatório de Produção - {selected_date} - 2º Turno", f'reports/report{selected_date}_Shift2.html', filtered_df.columns)
     results.append(res2)
     
+    if progress_callback: progress_callback(1.0, "Reports generated successfully.")
     return "\n".join(results)
 
 if __name__ == "__main__":

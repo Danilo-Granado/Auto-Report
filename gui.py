@@ -4,6 +4,7 @@ from tkinter import filedialog, messagebox
 import main
 import datetime
 import os
+import threading
 
 # Set appearance and theme
 ctk.set_appearance_mode("System")  # Modes: "System" (standard), "Dark", "Light"
@@ -13,14 +14,18 @@ class AutoReportApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
+        # Threading control
+        self.generation_thread = None
+        self.cancel_event = threading.Event()
+
         # Configure window
         self.title("Auto Report Generator")
-        self.geometry("600x450")
+        self.geometry("600x550")
 
         # Grid configuration
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure((0, 1, 2, 3), weight=0)
-        self.grid_rowconfigure(4, weight=1)
+        self.grid_rowconfigure((0, 1, 2, 3, 4), weight=0)
+        self.grid_rowconfigure(5, weight=1)
 
         # Header
         self.header_label = ctk.CTkLabel(self, text="Auto Report Generator", font=ctk.CTkFont(size=24, weight="bold"))
@@ -54,13 +59,24 @@ class AutoReportApp(ctk.CTk):
                                     foreground='white', borderwidth=2, date_pattern='yyyy-mm-dd')
         self.date_entry.pack(side="right", padx=20, pady=15)
         
-        # Action Button
-        self.generate_btn = ctk.CTkButton(self, text="Generate Reports", command=self.generate_reports, height=40, font=ctk.CTkFont(size=16, weight="bold"))
-        self.generate_btn.grid(row=3, column=0, padx=20, pady=20)
+        # Action Buttons Frame
+        self.button_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.button_frame.grid(row=3, column=0, padx=20, pady=10)
+
+        self.generate_btn = ctk.CTkButton(self.button_frame, text="Generate Reports", command=self.generate_reports, height=40, font=ctk.CTkFont(size=16, weight="bold"))
+        self.generate_btn.pack(side="left", padx=10)
+
+        self.cancel_button = ctk.CTkButton(self.button_frame, text="Cancel", command=self.cancel_generation, height=40, font=ctk.CTkFont(size=16, weight="bold"), state="disabled", fg_color="red", hover_color="#8B0000")
+        self.cancel_button.pack(side="left", padx=10)
+
+        # Progress Bar
+        self.progress_bar = ctk.CTkProgressBar(self, width=500)
+        self.progress_bar.grid(row=4, column=0, padx=20, pady=(0, 20))
+        self.progress_bar.set(0)
 
         # Status/Log Area
         self.log_textbox = ctk.CTkTextbox(self, width=500, height=150)
-        self.log_textbox.grid(row=4, column=0, padx=20, pady=(0, 20), sticky="nsew")
+        self.log_textbox.grid(row=5, column=0, padx=20, pady=(0, 20), sticky="nsew")
         self.log_textbox.insert("0.0", "Ready to generate reports.\n")
 
     def browse_file(self):
@@ -83,20 +99,70 @@ class AutoReportApp(ctk.CTk):
 
         date_str = selected_date.strftime('%Y-%m-%d')
         
+        # UI State Management
+        self.generate_btn.configure(state="disabled")
+        self.cancel_button.configure(state="normal")
+        self.progress_bar.set(0)
+        self.cancel_event.clear()
+
         self.log(f"Starting generation for date: {date_str}...")
-        self.log(f"Reading from: {file_path}")
         
-        # Run the generation
+        # Run the generation in a separate thread
+        self.generation_thread = threading.Thread(
+            target=self.run_generation,
+            args=(file_path, date_str),
+            daemon=True
+        )
+        self.generation_thread.start()
+
+    def run_generation(self, file_path, date_str):
         try:
-            # We call the main logic. This is blocking, but for this script size it's likely fine.
-            # In a larger app, we'd use a thread.
-            result = main.generate_daily_reports(file_path, date_str)
-            self.log(result)
+            result = main.generate_daily_reports(
+                file_path,
+                date_str,
+                progress_callback=self.update_progress,
+                cancel_event=self.cancel_event
+            )
+
+            # Use after() to update GUI from thread
+            self.after(0, lambda: self.finish_generation(result))
+
+        except Exception as e:
+            self.after(0, lambda: self.handle_error(e))
+
+    def update_progress(self, value, message):
+        # Update progress bar and log from background thread
+        self.after(0, lambda: self._update_progress_ui(value, message))
+
+    def _update_progress_ui(self, value, message):
+        self.progress_bar.set(value)
+        self.log(message)
+
+    def finish_generation(self, result):
+        self.log(result)
+        self.generate_btn.configure(state="normal")
+        self.cancel_button.configure(state="disabled")
+
+        if result == "Cancelled":
+            self.log("Generation cancelled by user.")
+            messagebox.showinfo("Cancelled", "Report generation was cancelled.")
+        elif "Error" in result:
+            messagebox.showerror("Error", result)
+        else:
             self.log("Done.")
             messagebox.showinfo("Success", "Reports generated successfully!")
-        except Exception as e:
-            self.log(f"Error: {e}")
-            messagebox.showerror("Error", f"An error occurred:\n{e}")
+
+    def handle_error(self, e):
+        self.log(f"Error: {e}")
+        self.generate_btn.configure(state="normal")
+        self.cancel_button.configure(state="disabled")
+        messagebox.showerror("Error", f"An error occurred:\n{e}")
+
+    def cancel_generation(self):
+        if self.generation_thread and self.generation_thread.is_alive():
+            self.log("Cancelling...")
+            self.cancel_event.set()
+            self.cancel_button.configure(state="disabled")
 
     def log(self, message):
         self.log_textbox.insert("end", str(message) + "\n")
