@@ -46,14 +46,41 @@ def clean_ops_and_approvals(row):
             
     return pd.Series([', '.join(unique_ops), ', '.join(unique_approvals)])
 
+def group_and_clean_data(df, cols_to_show):
+    if df.empty:
+        return pd.DataFrame(columns=cols_to_show)
+
+    agg_dict = {}
+    if 'Tipo de Operação ' in df.columns:
+        agg_dict['Tipo de Operação '] = lambda x: list(x)
+    if 'Aprovação ' in df.columns:
+        agg_dict['Aprovação '] = lambda x: list(x)
+
+    other_cols = [c for c in df.columns if c not in ['ORDEM DE PRODUÇÃO', 'Tipo de Operação ', 'Aprovação ']]
+    for col in other_cols:
+        agg_dict[col] = 'first'
+
+    grouped = df.groupby('ORDEM DE PRODUÇÃO').agg(agg_dict).reset_index()
+
+    # Ensure columns exist
+    cols_to_show_local = [c for c in cols_to_show if c in grouped.columns]
+    grouped = grouped[cols_to_show_local].copy()
+    grouped = grouped.fillna('')
+
+    if not grouped.empty:
+        grouped[['Tipo de Operação ', 'Aprovação ']] = grouped.apply(clean_ops_and_approvals, axis=1)
+
+    return grouped
+
 def process_and_generate_report(df_subset, report_title, file_name, all_corrections_columns):
     # Define columns to show
     cols_to_show = ['ORDEM DE PRODUÇÃO', 'Produto', 'Tipo de Operação ', 'Aprovação ']
     
     if df_subset.empty:
         print(f"No data for: {report_title}")
-        # Create an empty grouped structure.
-        grouped_df = pd.DataFrame(columns=['ORDEM DE PRODUÇÃO', 'Produto', 'Tipo de Operação ', 'Aprovação '])
+        report_descarga = pd.DataFrame()
+        report_shipping = pd.DataFrame()
+        report_production = pd.DataFrame()
         corrections = pd.DataFrame(columns=all_corrections_columns)
     else:
         # Corrections found in this subset
@@ -70,49 +97,24 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
         # Clean any remaining NaNs
         corrections = corrections.fillna('')
 
-        # Group logic
-        agg_dict = {}
-        if 'Tipo de Operação ' in df_subset.columns:
-            agg_dict['Tipo de Operação '] = lambda x: list(x)
-        if 'Aprovação ' in df_subset.columns:
-            agg_dict['Aprovação '] = lambda x: list(x)
-        
-        other_cols = [c for c in df_subset.columns if c not in ['ORDEM DE PRODUÇÃO', 'Tipo de Operação ', 'Aprovação ']]
-        for col in other_cols:
-            agg_dict[col] = 'first'
-        
-        grouped_df = df_subset.groupby('ORDEM DE PRODUÇÃO').agg(agg_dict).reset_index()
-        
-        # Ensure columns exist
-        cols_to_show_local = [c for c in cols_to_show if c in grouped_df.columns]
-        grouped_df = grouped_df[cols_to_show_local].copy()
-        grouped_df = grouped_df.fillna('')
+        # Split raw data into categories before grouping
+        descarga_mask = df_subset['Tipo de Operação '].str.contains('Descarga', na=False)
+        shipping_mask = df_subset['Tipo de Operação '].str.contains('Expedição|Envase|Separação', case=False, na=False, regex=True)
+        production_mask = ~(descarga_mask | shipping_mask)
 
-        # Clean ops
-        if not grouped_df.empty:
-            grouped_df[['Tipo de Operação ', 'Aprovação ']] = grouped_df.apply(clean_ops_and_approvals, axis=1)
+        df_descarga_raw = df_subset[descarga_mask].copy()
+        df_shipping_raw = df_subset[shipping_mask].copy()
+        df_production_raw = df_subset[production_mask].copy()
 
-    # HTML Generation Logic
-    report_data = grouped_df.copy()
-    
-    # Split into Tables
-    if not report_data.empty:
-        descarga_mask = report_data['Tipo de Operação '].str.contains('Descarga', na=False)
-        report_descarga = report_data[descarga_mask].copy()
-        
-        remaining_df = report_data[~descarga_mask]
-        shipping_mask = remaining_df['Tipo de Operação '].str.contains('Expedição|Envase', case=False, na=False, regex=True)
-        report_shipping = remaining_df[shipping_mask].copy()
-        report_production = remaining_df[~shipping_mask].copy()
-        
+        # Group each category
+        report_descarga = group_and_clean_data(df_descarga_raw, cols_to_show)
+        report_shipping = group_and_clean_data(df_shipping_raw, cols_to_show)
+        report_production = group_and_clean_data(df_production_raw, cols_to_show)
+
+        # Special handling for Descarga table
         if not report_descarga.empty:
              report_descarga = report_descarga.rename(columns={'ORDEM DE PRODUÇÃO': 'NC'})
              report_descarga = report_descarga.drop(columns=['Tipo de Operação '], errors='ignore')
-
-    else:
-        report_descarga = pd.DataFrame()
-        report_shipping = pd.DataFrame()
-        report_production = pd.DataFrame()
 
     html_content = f"""
 <!DOCTYPE html>
@@ -179,8 +181,8 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
     <h2>Descargas de Matéria-Prima</h2>
     {report_descarga.to_html(index=False, border=0) if not report_descarga.empty else '<p class="empty-message">Nenhuma descarga encontrada.</p>'}
     
-    <h2>Expedição / Envase</h2>
-    {report_shipping.to_html(index=False, border=0) if not report_shipping.empty else '<p class="empty-message">Nenhuma expedição ou envase encontrado.</p>'}
+    <h2>Expedição / Envase / Separação</h2>
+    {report_shipping.to_html(index=False, border=0) if not report_shipping.empty else '<p class="empty-message">Nenhuma expedição, envase ou separação encontrada.</p>'}
     
     <h2>Resumo de Produção</h2>
     {report_production.to_html(index=False, border=0) if not report_production.empty else '<p class="empty-message">Nenhuma produção encontrada.</p>'}
