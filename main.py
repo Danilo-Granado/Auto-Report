@@ -1,7 +1,6 @@
 import pandas as pd
 import os
 
-
 # Helper to extract hour
 def get_hour(val):
     try:
@@ -19,8 +18,8 @@ def get_hour(val):
 
 # Function to clean duplicate 'Filtragem' entries from both Operations and Approvals
 def clean_ops_and_approvals(row):
-    ops = row['Tipo de Operação ']
-    approvals = row['Aprovação ']
+    ops = row['Tipo de Operacao']
+    approvals = row['Aprovacao']
     
     # Ensure they are lists
     if not isinstance(ops, list): ops = [ops] if pd.notna(ops) else []
@@ -51,16 +50,16 @@ def group_and_clean_data(df, cols_to_show):
         return pd.DataFrame(columns=cols_to_show)
 
     agg_dict = {}
-    if 'Tipo de Operação ' in df.columns:
-        agg_dict['Tipo de Operação '] = lambda x: list(x)
-    if 'Aprovação ' in df.columns:
-        agg_dict['Aprovação '] = lambda x: list(x)
+    if 'Tipo de Operacao' in df.columns:
+        agg_dict['Tipo de Operacao'] = lambda x: list(x)
+    if 'Aprovacao' in df.columns:
+        agg_dict['Aprovacao'] = lambda x: list(x)
 
-    other_cols = [c for c in df.columns if c not in ['ORDEM DE PRODUÇÃO', 'Tipo de Operação ', 'Aprovação ']]
+    other_cols = [c for c in df.columns if c not in ['Ordem de Producao', 'Tipo de Operacao', 'Aprovacao']]
     for col in other_cols:
         agg_dict[col] = 'first'
 
-    grouped = df.groupby('ORDEM DE PRODUÇÃO').agg(agg_dict).reset_index()
+    grouped = df.groupby('Ordem de Producao').agg(agg_dict).reset_index()
 
     # Ensure columns exist
     cols_to_show_local = [c for c in cols_to_show if c in grouped.columns]
@@ -68,13 +67,13 @@ def group_and_clean_data(df, cols_to_show):
     grouped = grouped.fillna('')
 
     if not grouped.empty:
-        grouped[['Tipo de Operação ', 'Aprovação ']] = grouped.apply(clean_ops_and_approvals, axis=1)
+        grouped[['Tipo de Operacao', 'Aprovacao']] = grouped.apply(clean_ops_and_approvals, axis=1)
 
     return grouped
 
 def process_and_generate_report(df_subset, report_title, file_name, all_corrections_columns):
     # Define columns to show
-    cols_to_show = ['ORDEM DE PRODUÇÃO', 'Produto', 'Tipo de Operação ', 'Aprovação ']
+    cols_to_show = ['Ordem de Producao', 'NC', 'Produto', 'Tipo de Operacao', 'Aprovacao']
     
     if df_subset.empty:
         print(f"No data for: {report_title}")
@@ -86,20 +85,20 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
         # Corrections found in this subset
         # Exclude 'Descarga' from corrections even if not approved
         corrections = df_subset[
-            (df_subset['Aprovação '] == 'Não') & 
-            (~df_subset['Tipo de Operação '].str.contains('Descarga', na=False))
+            (df_subset['Aprovacao'] == 'Não') & 
+            (~df_subset['Tipo de Operacao'].str.contains('Descarga', na=False))
         ].copy()
 
-        # If 'Materia Prima ' is empty, set it to 'Agitação'
-        if 'Materia Prima ' in corrections.columns:
-            corrections['Materia Prima '] = corrections['Materia Prima '].fillna('Agitação')
+        # If 'Materia Prima' is empty, set it to 'Agitação'
+        if 'Materia Prima' in corrections.columns:
+            corrections['Materia Prima'] = corrections['Materia Prima'].fillna('Agitação')
 
         # Clean any remaining NaNs
         corrections = corrections.fillna('')
 
         # Split raw data into categories before grouping
-        descarga_mask = df_subset['Tipo de Operação '].str.contains('Descarga', na=False)
-        shipping_mask = df_subset['Tipo de Operação '].str.contains('Expedição|Envase|Separação', case=False, na=False, regex=True)
+        descarga_mask = df_subset['Tipo de Operacao'].str.contains('Descarga', na=False)
+        shipping_mask = df_subset['Tipo de Operacao'].str.contains('Expedição|Envase|Separação', case=False, na=False, regex=True)
         production_mask = ~(descarga_mask | shipping_mask)
 
         df_descarga_raw = df_subset[descarga_mask].copy()
@@ -110,11 +109,21 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
         report_descarga = group_and_clean_data(df_descarga_raw, cols_to_show)
         report_shipping = group_and_clean_data(df_shipping_raw, cols_to_show)
         report_production = group_and_clean_data(df_production_raw, cols_to_show)
+        
+        # Handling column names
+        if not report_shipping.empty:
+            report_shipping = report_shipping.rename(columns={'NC': 'OP'})
+            report_shipping = report_shipping.rename(columns={'Ordem de Producao': 'ORDEM PCP'})
+            
+        if not report_production.empty:
+            report_production = report_production.rename(columns={'NC': 'OP'})
+            report_production = report_production.rename(columns={'Ordem de Producao': 'ORDEM PCP'})
 
         # Special handling for Descarga table
         if not report_descarga.empty:
-             report_descarga = report_descarga.rename(columns={'ORDEM DE PRODUÇÃO': 'NC'})
-             report_descarga = report_descarga.drop(columns=['Tipo de Operação '], errors='ignore')
+             #report_descarga = report_descarga.rename(columns={'Ordem de Producao': 'NC'})
+            report_descarga = report_descarga.rename(columns={'Ordem de Producao': 'ORDEM PCP'})
+            report_descarga = report_descarga.drop(columns=['Tipo de Operacao'], errors='ignore')
 
     html_content = f"""
 <!DOCTYPE html>
@@ -191,7 +200,7 @@ def process_and_generate_report(df_subset, report_title, file_name, all_correcti
 """
 
     if not corrections.empty:
-        correction_cols = ['ORDEM DE PRODUÇÃO', 'Produto', 'Motivo da Correção ', 'Materia Prima ', 'Quantidade  (KG)']
+        correction_cols = ['Ordem de Producao', 'NC', 'Produto', 'Motivo da Correção ', 'Materia Prima', 'Quantidade KG']
         correction_cols = [c for c in correction_cols if c in corrections.columns]
         html_content += corrections[correction_cols].to_html(index=False, border=0)
     else:
@@ -244,21 +253,21 @@ def generate_daily_reports(file_path, selected_date, progress_callback=None, can
         print(f"No entries found for date: {selected_date}")
         return f"No entries found for date: {selected_date}"
 
-    # Filter out entries with 'EXTRA' in 'ORDEM DE PRODUÇÃO'
-    filtered_df = filtered_df[~filtered_df['ORDEM DE PRODUÇÃO'].astype(str).str.contains('EXTRA', na=False)]
+    # Filter out entries with 'EXTRA' in 'Ordem de Producao'
+    filtered_df = filtered_df[~filtered_df['Ordem de Producao'].astype(str).str.contains('EXTRA', na=False)]
 
     # Drop specified columns
     columns_to_drop = [
-        'Densidade', 'Viscosidade', 'PH', 'Cor', 'Odor', 'Aspecto', 'Outros',
-        'Valor da Materia Prima ', 'Custo da Correção', 'Tempo de Agitação ',
+        'Densidade', 'Viscosidade', 'PH', 'Cor', 'Odor', 'Aspecto', 'BRIX', 'Umidade/Teor de Solidos', 'Outros',
+        'Valor da Materia Prima', 'Custo da Correcao', 'Tempo de Agitacao ',
         'ID', 'Title', 'Status', 'Creator', 'Finished at', 'Created at',
         'Updated at', 'Expired at', 'Overdue'
     ]
     filtered_df = filtered_df.drop(columns=columns_to_drop, errors='ignore')
 
     # Add Hour to filtered_df for splitting
-    if 'Hora Inicial ' in filtered_df.columns:
-        filtered_df['Hour'] = filtered_df['Hora Inicial '].apply(get_hour)
+    if 'Hora Chegada da Amostra' in filtered_df.columns:
+        filtered_df['Hour'] = filtered_df['Hora Chegada da Amostra'].apply(get_hour)
     else:
         filtered_df['Hour'] = 0
 

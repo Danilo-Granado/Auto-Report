@@ -1,4 +1,5 @@
 reports/
 data/
 __pycache__/
-venv/
+.venv/
+.vscode/
